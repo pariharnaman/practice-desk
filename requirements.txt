@@ -1,0 +1,6 @@
+flask>=3.0
+pillow
+pytesseract
+numpy
+gunicorn
+pytest

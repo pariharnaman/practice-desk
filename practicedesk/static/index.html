@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Practice Desk</title>
+<style>
+body{font:14px system-ui;margin:0;background:#f5f6fa;color:#1b1f33}header{background:#14214a;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.badge{background:#fff2;padding:3px 9px;border-radius:10px}.badge b{color:#ffd54a}main{padding:14px;max-width:1100px;margin:auto}
+.card{background:#fff;border:1px solid #dde;border-radius:8px;padding:12px;margin-bottom:12px}h3{margin:0 0 8px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left;vertical-align:top}
+.s-ready{color:#0a7d33;font-weight:600}.s-failed{color:#c0152a;font-weight:600}.s-queued,.s-processing{color:#b36b00;font-weight:600}
+button,select,input,textarea{font:inherit;padding:5px 9px}button{cursor:pointer}.tabs button{border:0;background:none;border-bottom:3px solid transparent}.tabs button.on{border-color:#14214a;font-weight:700}
+pre{background:#f1f2f8;padding:8px;overflow:auto;max-height:280px;white-space:pre-wrap}.ev{border-left:3px solid #14214a;padding:4px 8px;margin:6px 0;background:#f8f9ff}.warn{color:#9a5b00}.bad{color:#c0152a}
+#viewer{position:fixed;inset:0;background:#000a;display:none;overflow:auto;padding:20px}#viewer img{max-width:95%;background:#fff}a{color:#2342b5;cursor:pointer}
+</style></head><body>
+<header><b>Practice Desk</b><span id="who"></span><span id="firm" class="badge"></span><span class="badge">Client: <b id="cl">-</b></span>
+<select id="clsel"></select><button id="out" style="display:none">Sign out</button></header>
+<main id="m"></main><div id="viewer" onclick="this.style.display='none'"><div id="vt" style="color:#fff"></div><img id="vi"></div>
+<script>
+let ME=null,CID=null,TAB='docs',DOCS=[],POLL=null;
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function api(p,o={}){o.headers=Object.assign({},o.headers);if(o.json){o.method=o.method||'POST';o.body=JSON.stringify(o.json);o.headers['Content-Type']='application/json'}
+ const r=await fetch(p,o);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||r.status);return j}
+async function boot(){try{ME=await api('/api/me')}catch(e){return login()}
+ $('#who').textContent=ME.user.name+' ('+ME.user.role+')';$('#firm').innerHTML='Firm: <b>'+esc(ME.firm.name)+'</b>';$('#out').style.display='';
+ $('#clsel').innerHTML=ME.clients.map(c=>`<option value=${c.id}>${esc(c.name)}</option>`).join('');
+ const want=+location.hash.split('/')[2];CID=ME.clients.find(c=>c.id==want)?want:(ME.clients[0]||{}).id;if(CID)$('#clsel').value=CID;
+ $('#clsel').onchange=()=>{CID=+$('#clsel').value;history.replaceState(0,0,'#/c/'+CID);render()};render();
+ const h=location.hash.match(/#\/c\/(\d+)\/d\/(\w+)\/p\/(\d+)\??(?:bbox=(.*))?/);if(h)openEv(+h[1],h[2],+h[3],h[4])}
+function login(){$('#m').innerHTML=`<div class=card style="max-width:420px"><h3>Sign in</h3><input id=e placeholder=email value="priya@sharma.example"><br><br><input id=p type=password value="demo-pass-123"><br><br><button id=b>Sign in</button>
+<p>Demo logins (password <code>demo-pass-123</code>): priya@sharma.example (Firm A owner), arjun@sharma.example (Firm A, Juniper+OCR Lab only), meera@sharma.example (Firm A, Meridian only), rohan@kaveri.example (Firm B owner)</p>
+<hr><h3>New practice</h3><input id=fn placeholder="Practice name"><br><br><input id=se placeholder=email><br><br><input id=sp type=password placeholder="password (8+)"><br><br><button id=sb>Create practice</button> <span class=bad id=er></span></div>`;
+ $('#b').onclick=async()=>{try{await api('/api/login',{json:{email:$('#e').value,password:$('#p').value}});boot()}catch(e){$('#er').textContent=e.message}};
+ $('#sb').onclick=async()=>{try{await api('/api/signup',{json:{firm_name:$('#fn').value,email:$('#se').value,password:$('#sp').value}});boot()}catch(e){$('#er').textContent=e.message}}}
+$('#out').onclick=async()=>{await api('/api/logout',{method:'POST'});location.hash='';$('#out').style.display='none';$('#who').textContent='';$('#firm').textContent='';$('#cl').textContent='-';$('#clsel').innerHTML='';login()};
+function render(){clearInterval(POLL);const c=ME.clients.find(c=>c.id==CID);$('#cl').textContent=c?c.name:'-';
+ $('#m').innerHTML=`<div class="card tabs"><button data-t=docs>Documents &amp; jobs</button><button data-t=chat>Ask</button><button data-t=api>Firm admin</button></div><div id=pane></div>`;
+ document.querySelectorAll('.tabs button').forEach(b=>{b.className=b.dataset.t==TAB?'on':'';b.onclick=()=>{TAB=b.dataset.t;render()}});
+ if(!CID){$('#pane').innerHTML='<div class=card>No client workspace assigned.</div>';return}
+ ({docs,chat,api:admin})[TAB]()}
+async function docs(){const fx=(await api('/api/fixtures')).fixtures;
+ $('#pane').innerHTML=`<div class=card><h3>Upload (PDF/PNG/JPEG, up to 50 per workspace)</h3><input type=file id=f multiple> simulate: <select id=sim><option value="">none</option><option value=slow>slow processing</option><option value=extract_transient>transient extraction error</option><option value=index_transient>transient index error</option></select> <button id=up>Upload</button>
+ <br><br>Or load a demo fixture: <select id=fx>${fx.map(f=>`<option>${f}</option>`).join('')}</select> <button id=lf>Load</button> <span id=msg></span></div><div class=card><h3>Jobs &amp; documents</h3><div id=dl></div></div><div id=ins></div>`;
+ $('#up').onclick=async()=>{const fd=new FormData();for(const f of $('#f').files)fd.append('files',f);fd.append('simulate',$('#sim').value);
+  const r=await api(`/api/clients/${CID}/documents`,{method:'POST',body:fd});$('#msg').innerHTML=r.documents.map(d=>d.accepted?`${esc(d.filename)}: <b>${d.duplicate?'duplicate - existing record '+d.id:'accepted as '+d.id}</b>`:`<span class=bad>${esc(d.filename)}: ${esc(d.error)}</span>`).join('<br>');load()};
+ $('#lf').onclick=async()=>{try{const r=await api(`/api/clients/${CID}/documents/from-fixture`,{json:{name:$('#fx').value,simulate:$('#sim').value}});const d=r.documents[0];$('#msg').innerHTML=d.duplicate?'duplicate - existing record '+d.id:'accepted as '+d.id;load()}catch(e){$('#msg').innerHTML='<span class=bad>'+esc(e.message)+'</span>'}};
+ load();POLL=setInterval(load,1500)}
+async function load(){if(TAB!='docs'||!$('#dl'))return;const r=await api(`/api/clients/${CID}/documents`);DOCS=r.documents;
+ $('#dl').innerHTML=`<table><tr><th>File</th><th>ID</th><th>Status</th><th>Stage</th><th>Attempts</th><th>Pages</th><th>Detail</th><th></th></tr>`+DOCS.map(d=>`<tr><td>${esc(d.filename)}</td><td><code>${d.id}</code></td><td class="s-${d.status}">${d.status}</td><td>${d.status=='failed'?'failed in <b>'+d.failure_in+'</b>':d.stage}</td><td>${d.attempts}</td><td>${d.page_count??''}</td><td class=${d.status=='failed'?'bad':'warn'}>${esc(d.error||'')}</td>
+ <td><a onclick="inspect('${d.id}')">inspect</a> ${d.status=='failed'?`<a onclick="retry('${d.id}')">retry</a>`:''} <a onclick="openEv(${CID},'${d.id}',1)">view</a></td></tr>`).join('')+'</table>'}
+async function retry(id){await api(`/api/clients/${CID}/documents/${id}/retry`,{method:'POST'});load()}
+async function inspect(id){const r=await api(`/api/clients/${CID}/documents/${id}/extraction`);const s=r.structured||{};
+ let h=`<div class=card><h3>Extraction: ${esc(r.document.filename)} <a href="/api/clients/${CID}/documents/${id}/extraction" target=_blank>[JSON export]</a></h3>`;
+ if(s.doc_type)h+=`<p>Type <b>${s.doc_type}</b> | Vendor <b>${esc(s.vendor?.value)}</b> | Invoice no <b>${esc(s.invoice_number?.value??'-')}</b> | Date <b>${esc(s.date?.value??'-')}</b> | Currency <b>${esc(s.currency??'-')}</b> | Printed total <b>${s.totals?.printed_total?.amount??'not found'}</b> | Sum of rows <b>${s.rows_sum??''}</b></p>`;
+ (s.reconciliation||[]).forEach(c=>h+=`<div class="${c.ok?'':'bad'}">${c.ok?'OK':'MISMATCH'}: ${esc(c.name)} expected ${c.expected} got ${c.actual} (diff ${c.diff})</div>`);
+ if((s.line_items||[]).length)h+='<table><tr><th>SKU</th><th>Description</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Amount</th><th>Src</th></tr>'+s.line_items.map(r=>`<tr><td>${esc(r.sku??'')}</td><td>${esc(r.description)}</td><td>${r.quantity??'<i>null</i>'}</td><td>${esc(r.uom??'')}</td><td>${r.unit_price??'<i>null</i>'}</td><td>${r.amount??'<i>null</i>'}</td><td><a onclick="openEv(${CID},'${id}',${r.source.page},'${r.source.bbox}')">p${r.source.page}</a>${r.source.low_confidence?' <span class=warn>review</span>':''}</td></tr>`).join('')+'</table>';
+ h+='<h3>Warnings / review flags</h3>'+(r.warnings.length?r.warnings.map(w=>`<div class=warn>[${w.type}] p${w.page}: ${esc(w.message)} ${w.text?'<code>'+esc(w.text)+'</code>':''} ${w.bbox?`<a onclick="openEv(${CID},'${id}',${w.page},'${w.bbox}')">show</a>`:''}</div>`).join(''):'none');
+ h+='<h3>Page transcription</h3>'+r.pages.map(p=>`<b>Page ${p.page} (${p.source})</b><pre>${esc(p.transcription.map(l=>l.text).join('\n'))}</pre>`).join('')+'</div>';$('#ins').innerHTML=h;$('#ins').scrollIntoView()}
+function chat(){$('#pane').innerHTML=`<div class=card><h3>Ask about <b>${esc($('#cl').textContent)}</b></h3><select id=scope><option value="">All ready documents</option></select> <input id=qq style="width:55%" placeholder="e.g. Who supplied our steel?"> <button id=ask>Ask</button></div><div id=hist></div>`;
+ api(`/api/clients/${CID}/documents`).then(r=>$('#scope').innerHTML+=r.documents.filter(d=>d.status=='ready').map(d=>`<option value=${d.id}>${esc(d.filename)}</option>`).join(''));
+ const draw=m=>{if(m.role=='user')return`<div class=card><b>Q:</b> ${esc(m.text)}</div>`;
+  let h=`<div class=card><b>${m.status=='not_found'?'<span class=bad>Not found in the indexed documents</span>':'Answer'}</b> <small>[workspace: ${esc(m.client?.name)} | cache: ${m.cache?(m.cache.hit?'REUSED':'computed'):''} key ${m.cache?.key||''} v${m.cache?.workspace_version??''}]</small><pre>${esc(m.answer)}</pre>${m.note?'<i>'+esc(m.note)+'</i>':''}`;
+  (m.conflicts||[]).forEach(c=>h+=`<div class=warn><b>Conflict:</b> ${esc(c.value)} - ${c.citations.map(x=>esc(x.filename)+' p'+x.page).join('; ')}</div>`);
+  (m.items||[]).filter(i=>i.note).forEach(i=>h+=`<div class=warn>${esc(i.label)}: ${esc(i.note)} ${i.suggested_value?'(unapplied suggestion: '+esc(i.suggested_value)+')':''}</div>`);
+  (m.evidence||[]).forEach(e=>h+=`<div class=ev><b>${esc(e.filename)}</b> p${e.page} - <i>${esc(e.section||'')}</i> <a onclick="openEv(${CID},'${e.doc_id}',${e.page},'${(e.bbox||[])}')">open evidence</a><br>${esc(e.passage||'')}${e.before?'<br><small>before: '+esc(e.before)+'</small>':''}${e.after?'<br><small>after: '+esc(e.after)+'</small>':''}</div>`);return h+'</div>'};
+ api(`/api/clients/${CID}/chat`).then(r=>$('#hist').innerHTML=r.messages.map(draw).join(''));
+ $('#ask').onclick=async()=>{const q=$('#qq').value;if(!q)return;try{const r=await api(`/api/clients/${CID}/chat`,{json:{question:q,document_id:$('#scope').value||null}});$('#hist').insertAdjacentHTML('beforeend',draw({role:'user',text:q})+draw({role:'assistant',...r}))}catch(e){$('#hist').insertAdjacentHTML('beforeend','<div class="card bad">'+esc(e.message)+'</div>')}}}
+async function admin(){let h='<div class=card><h3>Firm admin</h3>';if(['owner','admin'].includes(ME.user.role)){const m=await api('/api/firm/members');h+='Members: '+m.members.map(x=>esc(x.email)+' ('+x.role+')').join(', ')+`<br><br><input id=nc placeholder="New client workspace"> <button id=ncb>Create</button> <span id=am></span>`}else h+='Owner/admin only.';
+ $('#pane').innerHTML=h+'</div>';if($('#ncb'))$('#ncb').onclick=async()=>{await api('/api/clients',{json:{name:$('#nc').value}});boot()}}
+function openEv(cid,did,p,bbox){$('#vt').textContent='Document '+did+' - page '+p+(bbox?' (evidence highlighted)':'');$('#vi').src=`/api/clients/${cid}/documents/${did}/pages/${p}/image`+(bbox?'?bbox='+bbox:'');$('#viewer').style.display='block'}
+boot();
+</script></body></html>
